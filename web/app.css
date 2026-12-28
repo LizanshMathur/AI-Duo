@@ -97,7 +97,7 @@ details { border-top: 1px solid var(--line); margin-top: .85rem; padding-top: .7
 summary { font-weight: 650; cursor: pointer; }
 #timeline > :not(summary) { margin-top: .52rem; }
 #events, #checks-list { padding-left: 1.25rem; overflow-wrap: anywhere; }
-#events { max-height: 19rem; overflow: auto; font-size: .91rem; }
+#events { padding-left: 1.8rem; max-height: 19rem; overflow: auto; font-size: .91rem; }
 #events li + li, #checks-list li + li { margin-top: .35rem; }
 [data-status="failed"], [data-status="unavailable"] { color: var(--error); }
 [data-status="warn"] { color: var(--warn); }

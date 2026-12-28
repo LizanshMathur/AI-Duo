@@ -26,11 +26,13 @@ VERIFY = object_schema(summary=TEXT, remaining_limitations=array_schema(TEXT, 6)
 INSTRUCTIONS = {
     "plan": ("Make a concise plan, requirements and objective browser checks.", PLAN),
     "build": ("Produce the complete three-file website. Preserve the supplied site's features unless the user requests a change.", SOURCE),
-    "critique": ("Review concrete issues in the current source against the user requirements and supplied observations.", CRITIQUE),
+    "critique": ("Return a short summary and up to four findings with severity, path, description and suggestion. "
+                 "Use severity error, warning or info. Use an empty findings list when there are no specific issues.", CRITIQUE),
     "revise": ("Apply the user request and useful review feedback. Preserve working features and return all three complete files.", SOURCE),
     "improve": ("Improve actual failed checks or polish accessibility and layout. Preserve working features and return all three files.", SOURCE),
     "repair": ("Correct the previous contract or test failure, returning all three complete files.", SOURCE),
-    "verify": ("Summarize only the supplied final checks and remaining limitations. Do not claim unmeasured tests.", VERIFY),
+    "verify": ("Return a short summary and a remaining_limitations string list. Use only supplied checks. "
+               "Use an empty list when there are no specific limitations.", VERIFY),
 }
 SYSTEM = (
     "AI Duo v1. Return only JSON matching the provided schema. The host alone performs actions. "
@@ -42,7 +44,8 @@ SYSTEM = (
     "file/password fields, persistent storage, backends or fake integrations. "
     "Use system fonts, compact responsive CSS, labeled controls, real interactions and semantic content. "
     "Keep combined source under about 4 KiB where possible. Keep summaries and findings concise, "
-    "without scratch work or claims that you executed tests."
+    "without scratch work or claims that you executed tests. Every required control must appear in "
+    "HTML with the exact ID referenced by JavaScript. Check IDs before responding."
 )
 
 UNSUPPORTED = re.compile(
@@ -68,6 +71,8 @@ def parse(raw, schema):
         return string(value, 128 * 1024 if rule is TEXT else 600, empty=True)
 
     try:
+        if re.search(r"<\s*/?\s*(?:think|analysis)\b", raw, re.I):
+            raise ValueError
         value = read(strict_json(raw), schema)
         if schema is SOURCE:
             value["files"] = snapshot(value["files"])

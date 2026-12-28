@@ -128,7 +128,7 @@ class StoreTests(unittest.TestCase):
         self.store = Store(self.root)
         with self.store.db() as db:
             self.assertEqual(self.store.project(db, self.project)["head_revision_id"], previous)
-        self.assertEqual(len(list((self.root / "recovered").iterdir())), 1)
+        self.assertEqual(len(list((self.root / "recovered" / self.project).iterdir())), 1)
 
     def test_delete_keeps_other_projects(self):
         revision = self.store.commit(self.job(), SITE, "initial", self.report, "", Stop(10))

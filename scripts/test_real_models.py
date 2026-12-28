@@ -103,7 +103,8 @@ def run_benchmark(args):
     modes = ["Fast", "Balanced", "Deep"] if args.mode == "all" else [args.mode]
     requested = set(args.cases.split(",")) if args.cases else set(PROMPTS)
     report = Path(args.report)
-    config = [f"Observed {now()}", f"Platform {platform.platform()}, Python {platform.python_version()}",
+    from check_release import fingerprint
+    config = [f"Observed {now()}", f"Source fingerprint `{fingerprint()}`", f"Platform {platform.platform()}, Python {platform.python_version()}",
               f"Playwright {importlib.metadata.version('playwright')}", f"Builder {args.builder}, reviewer {args.critic}",
               f"Context {args.context} tokens, temperature 0.15, seed 42, keep-alive {args.keep_alive} seconds.",
               "Memory samples aggregate resident set size every 0.8 seconds for the benchmark, AI Duo, Chromium, "
@@ -216,6 +217,10 @@ def run_benchmark(args):
             status = ("PASS" if all_cases else "PARTIAL") if all(row[2] == "PASS" for row in rows) else "FAIL"
             write(status)
             return 0 if status in {"PASS", "PARTIAL"} else 1
+        except KeyboardInterrupt:
+            config.append("Benchmark stopped before all requested cases completed.")
+            write("BLOCKED")
+            return 130
         except (Problem, RuntimeError, OSError, AssertionError, subprocess.SubprocessError) as err:
             config.append("Blocker " + str(err))
             write("BLOCKED")

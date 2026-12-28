@@ -67,6 +67,11 @@ class Ollama:
                 stop.check()
                 if expired.is_set():
                     raise TimeoutError
+        except Problem:
+            stop.check()
+            if expired.is_set():
+                raise Problem("model_timeout", "The local model stopped responding. Try again or choose a smaller model.", 503, True) from None
+            raise
         except (OSError, http.client.HTTPException) as exc:
             stop.check()
             if isinstance(exc, TimeoutError) or expired.is_set():

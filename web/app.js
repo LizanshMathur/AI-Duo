@@ -19,7 +19,7 @@ const modalContent = byId('modal-content');
 const state = {
   setup: {}, prefs: {}, projects: [], project: null, saved: blank(), draft: blank(), draftBase: null,
   selected: [], job: null, seq: 0, poll: null, preview: null, image: null, acting: false,
-  authenticated: false, connecting: false, navigation: 0, modelChoice: false
+  authenticated: false, connecting: false, navigation: 0, headDamaged: false
 };
 
 function el(tag, text, className) {
@@ -101,11 +101,11 @@ function controls() {
   const locked = !!busy();
   const committed = Boolean(state.project?.head_revision_id);
   const ready = state.setup.ollama && state.setup.browser && byId('builder').value;
-  byId('build').disabled = locked || !ready || !byId('prompt').value.trim();
+  byId('build').disabled = locked || state.headDamaged || !ready || !byId('prompt').value.trim();
   byId('build').textContent = committed ? 'Build changes' : 'Build website';
   for (const id of ['rename', 'delete', 'mode', 'builder', 'critic', 'open-preview', 'editor']) byId(id).disabled = locked;
-  byId('open-preview').disabled = locked || !committed;
-  byId('save').disabled = locked || !dirty();
+  byId('open-preview').disabled = locked || !committed || state.headDamaged;
+  byId('save').disabled = locked || !dirty() || state.headDamaged;
   byId('diff').disabled = !dirty();
   byId('discard-edit').disabled = locked || !dirty();
   byId('viewport').disabled = locked || state.acting;
@@ -115,7 +115,7 @@ function controls() {
   show('candidate-actions', !!state.job?.candidate_available);
   if (committed) byId('export').href = '/api/v1' + revisionPath() + '/export';
   else byId('export').removeAttribute('href');
-  show('export', committed);
+  show('export', committed && !state.headDamaged);
   byId('mode-hint').textContent = modelNotes[byId('mode').value];
   const changed = files.filter(name => state.saved[name] !== state.draft[name]);
   byId('editor-status').textContent = changed.length
@@ -218,11 +218,20 @@ async function openProject(id, prompt = null) {
   const nav = ++state.navigation;
   await closePreview();
   const project = await request('/projects/' + id);
-  const entry = project.head_revision_id ? await request('/projects/' + id + '/revisions/' + project.head_revision_id) : null;
+  let entry = null;
+  let damaged = null;
+  if (project.head_revision_id) {
+    try { entry = await request('/projects/' + id + '/revisions/' + project.head_revision_id); }
+    catch (error) {
+      if (error.status !== 409) throw error;
+      damaged = error;
+    }
+  }
   const jobs = await request('/projects/' + id + '/jobs');
   if (nav !== state.navigation) return;
   const previous = priorDraft(id);
   state.project = project;
+  state.headDamaged = !!damaged;
   state.job = null;
   state.seq = 0;
   clearTimeout(state.poll);
@@ -234,7 +243,7 @@ async function openProject(id, prompt = null) {
   byId('prompt').value = prompt ?? previous?.prompt ?? '';
   byId('events').replaceChildren();
   byId('run-status').textContent = 'Ready when you are.';
-  byId('revision-footer').textContent = entry ? 'Saved ' + new Date(entry.created_at).toLocaleString() : 'No saved revision yet';
+  byId('revision-footer').textContent = damaged ? 'Saved revision needs recovery' : entry ? 'Saved ' + new Date(entry.created_at).toLocaleString() : 'No saved revision yet';
   validateView(entry?.validation);
   editor();
   renderSelected();
@@ -244,7 +253,8 @@ async function openProject(id, prompt = null) {
   tab('preview-pane');
   await request('/settings', 'PATCH', {last_project: id});
   if (nav !== state.navigation) return;
-  if (jobs.length && jobs[0].status !== 'succeeded') await follow(jobs[0].id);
+  if (damaged) fail(damaged);
+  else if (jobs.length && jobs[0].status !== 'succeeded') await follow(jobs[0].id);
 }
 async function refreshHead(clearDraft) {
   const id = state.project.id;
@@ -254,6 +264,7 @@ async function refreshHead(clearDraft) {
   if (state.project?.id !== id) return;
   const hadDraft = dirty();
   state.project = current;
+  state.headDamaged = false;
   state.saved = Object.fromEntries(entry.files.map(file => [file.path, file.content]));
   if (clearDraft || !hadDraft) {
     state.draft = {...state.saved};
@@ -278,11 +289,12 @@ function progress(job, events) {
   const text = label + ' · ' + elapsed + ' s';
   if (byId('run-status').textContent !== text) byId('run-status').textContent = text;
 }
-async function follow(id, clearDraft = false, reopen = false) {
+async function follow(id, clearDraft = false, reopen = false, historical = false) {
   clearTimeout(state.poll);
   state.seq = 0;
   state.job = {id, status: 'queued'};
   byId('events').replaceChildren();
+  byId('run-status').textContent = 'Queued';
   controls();
   const poll = async () => {
     try {
@@ -296,8 +308,8 @@ async function follow(id, clearDraft = false, reopen = false) {
       if (finalStates.has(job.status)) {
         validateView(job.validation);
         if (job.status === 'succeeded') {
-          if (state.project.head_revision_id !== job.revision_id) await refreshHead(clearDraft);
-          say('Revision saved and checked.');
+          if (!historical && state.project.head_revision_id !== job.revision_id) await refreshHead(clearDraft);
+          if (!historical) say('Revision saved and checked.');
           if (reopen) { tab('preview-pane'); await openPreview(); }
         } else if (job.error) {
           fail(job.error);
@@ -517,7 +529,7 @@ async function history() {
   for (const job of jobs) list.push(button(`${job.kind} · ${job.status} · ${new Date(job.created_at).toLocaleString()}`, async () => {
     if (busy() && state.job.id !== job.id) throw Error('Wait for the current run before opening another.');
     modal.close();
-    await follow(job.id);
+    await follow(job.id, false, false, true);
   }));
   if (!jobs.length) list.push(el('p', 'No runs yet.'));
   dialog('Project history', list);

@@ -1,71 +1,58 @@
 # AI Duo
 
-**Build your first website with local AI. No subscription. No API key.**
+Build, inspect and edit a static website with models running on your own computer. AI Duo uses local Ollama, Chromium and a Python workspace. Generation requires no account, API key, credits or subscription.
 
-AI Duo is a free, open-source, offline-first development workspace for students, beginners, and anyone with an idea but without access to paid AI services. It turns ordinary language into editable website files, reviews and tests them, shows a preview, and exports a portable project.
+**Release status:** development build. The release checklist and measured hardware results are available in the [implementation status](docs/IMPLEMENTATION_STATUS.md), [release report](docs/RELEASE_REPORT.md) and [real-model report](docs/REAL_MODEL_REPORT.md).
 
-It is an application that orchestrates existing local models, not a newly trained foundation model. Running it uses your computer's memory, processor, storage, and electricity. Internet access is needed for initial downloads and optional support resources, not for ordinary generation once setup is complete.
+## Start on macOS
 
-> **Status of this repository:** implementation handoff, not working software. The commands and interface below are the intended v1.0 release contract. The implementation agent must build, test, and update this status before publishing. Do not claim compatibility or benchmark results without test evidence.
+Use Python 3.12 and [Ollama](https://ollama.com/download). The app uses the sandboxed Chromium installed by Playwright. Allow space for the virtual environment, Chromium, model weights and your projects. The commands to install Python dependencies, Chromium and model weights download free software. Skip model pulls for tags already listed by `ollama list`.
 
-## What a complete v1.0 does
-
-- Guide a non-programmer through installation and local model setup.
-- Accept an idea or a requested change in natural language.
-- Recommend and install local task-specific Markdown skills with consent.
-- Generate real HTML, CSS and JavaScript, not just chat messages.
-- Choose Fast, Balanced or Deep reasoning; build, critique, revise and test as applicable.
-- Show progress, concise findings, actual validation results and an interactive website preview.
-- Save projects and revision history locally; edit files, restore versions, retry and cancel.
-- Export a standalone ZIP and guide the user to publish it manually on GitHub Pages or another static host.
-- Run without accounts, telemetry, cloud inference or paid APIs.
-- Include tested installation, user docs, contribution docs, privacy and security guidance.
-
-## Planned supported scope
-
-Single-page static websites and simple browser-only apps: portfolios, landing pages, study tools, event pages, calculators, local-only trackers, and similar projects. No backend, databases, external dependencies/CDNs, server-side code, arbitrary shell commands or automatic cloud deployment. AI Duo itself is local software; generated sites run in a browser. Generated projects cannot assume persistent data in an isolated preview; exported pages may use browser-local features only when separately tested and documented.
-
-## Requirements and quick start (once built)
-
-- Python 3.11+ (target 3.11–3.13; expand only after tests).
-- Ollama installed locally, running at `http://127.0.0.1:11434`.
-- Current Chromium-based browser or another supported modern browser for the main UI.
-- Free storage for model weights, browser binaries, environment and projects; installer must inspect actual availability and explain estimates.
-- Primary target: Apple silicon Mac, including 8 GB configurations. 8 GB performance is a test target, not a guarantee. Windows/Linux support must be tested before advertising it; otherwise document experimental status accurately.
+In a terminal in the extracted project directory:
 
 ```sh
-# In an extracted/checked-out, implemented repository:
-python3 -m venv .venv
+python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 python -m playwright install chromium
+```
+
+Start Ollama with cloud features disabled. If it is already running, stop it using its own interface before starting a new instance. This command stays running in its own terminal.
+
+```sh
+OLLAMA_NO_CLOUD=1 OLLAMA_HOST=127.0.0.1:11434 ollama serve
+```
+
+In the AI Duo terminal:
+
+```sh
+ollama list
 ollama pull qwen3:4b
-ollama pull gemma3:4b
+python app.py --diagnostics
 python app.py
 ```
 
-On Windows use the documented PowerShell equivalent (including the virtual environment activation), and on Linux document any required browser system dependencies. The guided UI detects setup problems, supplies exact copyable fixes and does not download anything without a user's decision.
+Open the address printed by AI Duo and enter the terminal pairing code. Choose the same installed model for both roles to run with one model. To try two roles, explicitly install `gemma3:4b` or choose another verified installed local model for review. On an 8 GB Mac start with the 4096-token profile and immediate unload. Model behavior, memory use and elapsed time depend on the selected profile and task.
 
-Launch the address printed by the app (default `http://127.0.0.1:8000`) and enter the local pairing code displayed in the terminal. Pick a project type, describe an idea, choose a reasoning mode, accept recommended skills, and build. No cloud fallback.
+See the [user guide](docs/USER_GUIDE.md) for the website workflow, troubleshooting, platform commands, backup and export instructions.
 
-## Model defaults
+## Build a website
 
-Builder: `qwen3:4b`; critic: `gemma3:4b`. These are initial configurable local model choices; verify tags, licenses, availability and hardware behavior before release. Single-installed-model mode must work with the critic role using that model in a separate call. Offer a smaller installed model when memory or speed is limited, never silently install or call a cloud model.
+Create a project and describe what it should do. Pick Fast, Balanced or Deep. Review and select relevant skills if you want to include them. A successful build saves three editable files and records Chromium checks at desktop and mobile widths. Preview opens a screenshot of the contained browser. Click the image and use the separate text, key and scroll controls to interact with the generated site.
 
-AI Duo uses application-level repeated generation, critique, revision and validation inspired by the broader idea of extra inference computation. It does not implement Inkling's internal recurrent transformer or claim equivalent results.
+Open **Files** to edit and validate a manual save. Open **History** to inspect or restore older revisions. **Download ZIP** exports only `index.html`, `styles.css` and `app.js` from a verified revision. Review the exported files before running or publishing them.
 
-## Saved work
+AI Duo supports offline, single-page HTML, CSS and JavaScript sites such as portfolios, flashcards and calculators. The scope excludes backends, logins, payment processing, network APIs, external assets and automated publication. [Product scope](docs/PRODUCT.md)
 
-Local workspace defaults to `projects/` under a user-selectable data directory (not a shared/public location). Only user-approved workspace directories are accessed. Exports include website files, not prompts, credentials, diagnostic logs or internal app metadata.
+## Development and validation
 
-## Optional phone access
+```sh
+python -m unittest discover -s tests -v
+python scripts/test_browser.py
+python scripts/test_real_models.py --mode all --report docs/REAL_MODEL_REPORT.md
+python scripts/check_release.py
+```
 
-Local access is the default. Advanced opt-in private access may be configured via Tailscale Serve with explicit host allowlisting and app pairing authentication; see the security and runbook documents. Never use Funnel or expose raw Ollama or app ports publicly. Do not advertise phone access as verified until its integration test is completed.
+The default real-model command uses `qwen3:4b` and `gemma3:4b` if already installed. Add `--critic qwen3:4b` for the one-model profile. The release checker exits nonzero if evidence is missing, stale or failing. [Contribution guide](CONTRIBUTING.md)
 
-## Implementation handoff
-
-Start with [AGENTS.md](AGENTS.md) and [START_HERE.md](START_HERE.md). The authoritative release scope and quality gates are in [docs/PRODUCT.md](docs/PRODUCT.md) and [docs/RELEASE.md](docs/RELEASE.md). Everything necessary for this scoped v1.0 is mandatory; do not leave broken buttons, stubs or unfinished steps for future versions.
-
-## License
-
-Proposed application license: MIT. Add copyright holder and the complete license text before release; document third-party licenses separately. Local model weights are downloaded separately from their providers and are not redistributed in this repository.
+[Privacy](PRIVACY.md) · [Security](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [MIT license](LICENSE)

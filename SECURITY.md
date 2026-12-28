@@ -1,0 +1,7 @@
+# Security
+
+AI Duo targets a single operator on a trusted computer. The HTTP listener binds to IPv4 loopback, with exact Host and mutation Origin checks, one-use terminal pairing, memory-only HttpOnly cookies and CSRF tokens. It accepts only numeric loopback Ollama addresses and validates local weight metadata using the installed daemon. Treat your Ollama installation and locally installed weights as dependencies you control.
+
+Project text is stored as three fixed files. Source, prompts and skills do not authorize filesystem operations, package installation or command execution. Source runs in a separate Chromium process with its sandbox enabled, controlled browser requests, an ephemeral context and a restrictive CSP. The main workspace receives screenshots and controls only. The preview is a defense-in-depth boundary. It relies on Chromium and the host OS, and cannot guarantee containment of a browser or OS vulnerability. Exports inherit the execution environment where you open them.
+
+There is currently no supported public release. Review [release evidence](docs/RELEASE_REPORT.md) for assessed versions and gaps. Once a public repository is configured, use its GitHub private vulnerability reporting channel to contact the maintainer. Until then contact whoever supplied your checkout privately. Include the app version, platform and a minimal sanitized description. Keep keys, prompts and personal data out of reports. Please coordinate disclosure with the maintainer.

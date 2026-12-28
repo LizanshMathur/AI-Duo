@@ -66,6 +66,8 @@ class Store:
         self.lock = threading.RLock()
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.safe(self.root)
+        if os.name != "nt" and self.root.stat().st_mode & 0o077:
+            raise Problem("private_storage", "Use a data directory accessible only to your user.")
         lock_path = self.safe(self.root / "workspace.lock")
         fd = os.open(lock_path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
         self.lockfile = os.fdopen(fd, "r+b")
@@ -163,19 +165,22 @@ class Store:
                     self.safe(folder).replace(self.safe(target))
                 elif folder.name not in projects:
                     shutil.rmtree(self.safe(folder))
+                    recovered = self.safe(self.root / "recovered" / folder.name)
+                    if recovered.is_dir():
+                        shutil.rmtree(recovered)
             for folder in (self.root / "projects").iterdir():
                 if folder.name not in projects:
-                    self.safe(folder).replace(self.root / "recovered" / new_id())
+                    self.safe(folder).replace(self.directory(self.root / "recovered" / "unassigned") / new_id())
                     continue
                 revisions = folder / "revisions"
                 if self.safe(revisions).is_dir():
                     for revision in revisions.iterdir():
                         if revision.name not in expected.get(folder.name, set()):
-                            self.safe(revision).replace(self.root / "recovered" / new_id())
+                            self.safe(revision).replace(self.directory(self.root / "recovered" / folder.name) / new_id())
                 staging = self.safe(folder / "staging")
                 if staging.is_dir():
                     for draft in staging.iterdir():
-                        self.safe(draft).replace(self.root / "recovered" / new_id())
+                        self.safe(draft).replace(self.directory(self.root / "recovered" / folder.name) / new_id())
             for project, head in projects.items():
                 try:
                     if head:
@@ -224,11 +229,14 @@ class Store:
                 if moved:
                     trash.replace(folder)
                 raise
-            if moved:
-                try:
+            try:
+                if moved:
                     shutil.rmtree(self.safe(trash))
-                except OSError:
-                    self.log("delete_cleanup")
+                recovered = self.safe(self.root / "recovered" / project)
+                if recovered.is_dir():
+                    shutil.rmtree(recovered)
+            except OSError:
+                self.log("delete_cleanup")
 
     def expect(self, db, project, expected):
         row = self.project(db, project)

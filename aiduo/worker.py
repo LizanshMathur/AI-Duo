@@ -1,6 +1,7 @@
 """Private worker protocol. It accepts only files and fixed browser operations."""
 import base64
 import json
+import re
 import sys
 
 from .core import BODY_LIMIT, VIEWPORTS, encode, strict_json
@@ -18,21 +19,29 @@ MIME = {"index.html": "text/html", "styles.css": "text/css", "app.js": "text/jav
 MAX_PNG = 5 * 1024 * 1024
 
 
+class BlockedPreview(Exception):
+    def __init__(self, findings):
+        self.findings = sorted(findings)
+
+
 class Page:
     def __init__(self, chromium, files, viewport):
-        self.browser = chromium.launch(chromium_sandbox=True, channel="chromium", args=[
+        self.browser = chromium.launch(chromium_sandbox=True, args=[
             "--disable-background-networking", "--disable-component-update", "--disable-sync",
-            "--disable-extensions", "--no-first-run", "--host-resolver-rules=MAP * ~NOTFOUND",
+            "--disable-extensions", "--disable-crash-reporter", "--disable-gpu", "--no-first-run", "--host-resolver-rules=MAP * ~NOTFOUND",
             "--proxy-server=http://127.0.0.1:1", "--proxy-bypass-list=<-loopback>",
             "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
         ], timeout=14000)
         self.viewport = viewport
         self.findings = set()
+        self.denied = False
+        self.popups = []
         width, height = VIEWPORTS[viewport]
         self.context = self.browser.new_context(viewport={"width": width, "height": height},
                                                 has_touch=True, accept_downloads=False, service_workers="block")
         self.page = self.context.new_page()
         self.page.set_default_timeout(3000)
+        self.cdp = self.context.new_cdp_session(self.page)
         self.context.on("page", self.deny_popup)
         self.context.route_web_socket("**/*", self.deny_socket)
         pages = {f"{ORIGIN}/{name}": name for name in MIME}
@@ -43,6 +52,7 @@ class Page:
             if (not path or request.method != "GET" or request.frame != self.page.main_frame
                     or request.is_navigation_request() != (path == "index.html")
                     or self.page.url not in ("about:blank", ORIGIN + "/index.html")):
+                self.denied = True
                 self.findings.add("Chromium denied a request outside the three project files.")
                 request_route.abort("blockedbyclient")
                 return
@@ -54,35 +64,63 @@ class Page:
         self.context.route("**/*", route)
         self.page.on("framenavigated", self.navigation)
         self.page.on("console", self.console)
-        self.page.on("pageerror", lambda _: self.findings.add("JavaScript raised an uncaught page error."))
-        self.page.on("dialog", lambda dialog: dialog.dismiss())
-        self.page.on("filechooser", lambda _: self.findings.add("A file chooser was denied."))
+        self.page.on("pageerror", self.page_error)
+        self.page.on("filechooser", self.file_chooser)
         self.page.on("download", self.download)
         self.page.goto(ORIGIN + "/index.html", wait_until="load", timeout=5000)
 
     def navigation(self, navigated):
         if navigated != self.page.main_frame or navigated.url.split("#", 1)[0] != ORIGIN + "/index.html":
             self.findings.add("Chromium blocked or detected navigation outside the project page.")
-            self.page.close()
+            self.denied = True
 
     def deny_popup(self, page):
-        self.findings.add("Chromium closed a popup.")
-        page.close()
+        self.denied = True
+        self.findings.add("Chromium denied a popup.")
+        self.popups.append(page)
 
     def deny_socket(self, connection):
+        self.denied = True
         self.findings.add("Chromium denied a WebSocket.")
-        connection.close()
 
     def console(self, message):
         if message.type == "error":
             if "Content Security Policy" in message.text or "sandbox" in message.text:
+                self.denied = True
                 self.findings.add("Chromium denied an operation under the preview security policy.")
             else:
                 self.findings.add("The page logged a Chromium console error.")
 
-    def download(self, download):
+    def page_error(self, error):
+        categories = {
+            "TypeError": "A JavaScript operation received an unexpected value",
+            "ReferenceError": "JavaScript referenced an undefined variable",
+            "SyntaxError": "JavaScript contains invalid syntax",
+            "SecurityError": "Chromium refused an operation under the preview policy",
+            "RangeError": "A JavaScript value was outside its allowed range",
+        }
+        message = categories.get(error.name, "JavaScript raised an uncaught page error")
+        match = re.search(r"aiduo-preview\.invalid/app\.js:(\d{1,6}):(\d{1,6})", error.stack or "")
+        if match:
+            message += f" at app.js:{match[1]}:{match[2]}"
+        if error.name == "TypeError" and "null" in error.message:
+            message += ". Check that the referenced element exists and its selector matches the HTML"
+        self.findings.add(message + ".")
+
+    def download(self, _):
+        self.denied = True
         self.findings.add("Chromium denied a download.")
-        download.cancel()
+
+    def file_chooser(self, _):
+        self.denied = True
+        self.findings.add("Chromium denied a file chooser.")
+
+    def ensure_safe(self):
+        if self.denied:
+            for popup in self.popups:
+                if not popup.is_closed():
+                    popup.close()
+            raise BlockedPreview(self.findings)
 
     def measure(self):
         return self.page.evaluate("""() => ({
@@ -93,7 +131,10 @@ class Page:
         })""")
 
     def png(self):
-        png = self.page.screenshot(timeout=3200, animations="disabled", caret="initial")
+        self.ensure_safe()
+        result = self.cdp.send("Page.captureScreenshot", {"format": "png", "captureBeyondViewport": False})
+        png = base64.b64decode(result["data"], validate=True)
+        self.ensure_safe()
         if len(png) > MAX_PNG:
             raise OverflowError
         return png
@@ -156,17 +197,33 @@ def main():
                             checks.append(check("failed", f"No visible body text at {width}×{height}."))
                         if measured["overflow"] > 3:
                             checks.append(check("failed", f"Horizontal overflow of {measured['overflow']} px at {width}×{height}."))
+                        try:
+                            screenshot = preview.png()
+                        except BlockedPreview as denied:
+                            checks.extend(check("failed", message) for message in denied.findings)
+                            print(encode({"checks": checks, "viewports": report,
+                                          "chromium": preview.browser.version}), flush=True)
+                            return
                         report.append(dict(measured, viewport=viewport, width=width, height=height,
-                                           screenshot_sha256=digest(preview.png())))
+                                           screenshot_sha256=digest(screenshot)))
                     checks.extend(check("failed", message) for message in sorted(preview.findings))
                     if not checks:
                         checks.append(check("passed", "Chromium rendered both viewports without detected overflow or runtime errors."))
                     reply = {"checks": checks, "viewports": report, "chromium": preview.browser.version}
                 else:
-                    reply = preview.action({"action": "frame"} if req["action"] == "open" else req)
+                    try:
+                        reply = preview.action({"action": "frame"} if req["action"] == "open" else req)
+                    except BlockedPreview as denied:
+                        print(encode({"error": "preview_blocked", "findings": denied.findings}), flush=True)
+                        return
                 print(encode(reply), flush=True)
                 if req["action"] == "validate":
+                    preview.browser.close()
                     return
+            if preview is not None:
+                preview.browser.close()
+    except BlockedPreview as denied:
+        print(encode({"error": "preview_blocked", "findings": denied.findings}), flush=True)
     except TimeoutError:
         print(json.dumps({"error": "browser_timeout"}), flush=True)
     except OverflowError:

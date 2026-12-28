@@ -2,6 +2,7 @@
 """End-to-end workspace and sandbox regression tests using pinned Chromium."""
 import io
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -48,12 +49,10 @@ checkContainment();
 """})
         worker = Worker()
         try:
-            initial = worker.call({"action": "open", "files": source, "viewport": "desktop"}, Stop(25), 24)
-            final = worker.call({"action": "frame"}, Stop(8), 7)
-            details = " ".join(initial["checks"] + final["checks"])
-            self.assertRegex(details, "denied|closed")
-            self.assertTrue(initial["png"])
-            self.assertTrue(final["png"])
+            with self.assertRaises(Problem) as denied:
+                worker.call({"action": "open", "files": source, "viewport": "desktop"}, Stop(25), 24)
+            self.assertEqual(denied.exception.code, "preview_blocked")
+            self.assertIn("denied", str(denied.exception))
         finally:
             worker.close()
 
@@ -90,7 +89,7 @@ checkContainment();
         from playwright.sync_api import expect, sync_playwright
 
         with fixture() as (_, url), tempfile.TemporaryDirectory(prefix="aiduo-ui-") as data, sync_playwright() as p:
-            browser = p.chromium.launch(chromium_sandbox=True, channel="chromium")
+            browser = p.chromium.launch(chromium_sandbox=True)
             context = browser.new_context(viewport={"width": 1440, "height": 920}, accept_downloads=True)
             page = context.new_page()
             page.set_default_timeout(12000)
@@ -101,7 +100,7 @@ checkContainment();
                 self.pair(page, work.sessions.code)
                 page.get_by_role("button", name="Settings", exact=True).click()
                 expect(page.get_by_role("dialog")).to_contain_text("Chromium installed")
-                page.get_by_text("Theme", exact=True).select_option("dark")
+                page.locator('select[name="theme"]').select_option("dark")
                 page.get_by_role("button", name="Save settings", exact=True).click()
                 expect(page.locator("html")).to_have_attribute("data-theme", "dark")
 
@@ -135,7 +134,11 @@ checkContainment();
                     page.get_by_label("Reasoning mode").select_option(mode)
                     page.locator("#build").click()
                     expect(page.locator("#run-status")).to_contain_text("Succeeded", timeout=65000)
-                    expect(page.locator("#preview-frame")).to_be_visible(timeout=25000)
+                    try:
+                        expect(page.locator("#preview-frame")).to_be_visible(timeout=27000)
+                    except AssertionError as error:
+                        self.fail(f"{mode} preview failed: {page.locator('#error').text_content()}, "
+                                  f"{page.locator('#preview-empty').text_content()}. {error}")
                 expect(page.locator("iframe")).to_have_count(0)
                 expect(page.get_by_role("heading", name="Workshop", exact=True)).to_have_count(0)
                 page.get_by_label("Page key").select_option("Tab")
@@ -149,6 +152,9 @@ checkContainment();
                 expect(page.locator("#preview-feedback")).to_contain_text("Preview ready")
                 page.get_by_role("button", name="Scroll down").click()
                 expect(page.locator("#preview-feedback")).to_contain_text("Preview ready")
+                page.get_by_role("button", name="Refresh", exact=True).click()
+                expect(page.locator("#preview-feedback")).to_contain_text("Preview ready")
+                page.locator("#timeline summary").click()
                 page.set_viewport_size({"width": 390, "height": 844})
                 self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 391)
                 artifacts = os.environ.get("AIDUO_SCREENSHOTS")
@@ -157,6 +163,8 @@ checkContainment();
                     folder.mkdir(parents=True, exist_ok=True)
                     page.screenshot(path=folder / "workspace-mobile.png", full_page=True)
                     page.set_viewport_size({"width": 1440, "height": 920})
+                    page.get_by_label("Size").select_option("desktop")
+                    expect(page.locator("#preview-feedback")).to_contain_text("Preview ready")
                     page.screenshot(path=folder / "workspace-desktop.png", full_page=True)
                 else:
                     page.set_viewport_size({"width": 1440, "height": 920})
@@ -228,7 +236,7 @@ checkContainment();
         from playwright.sync_api import expect, sync_playwright
 
         with fixture() as (_, url), workspace_http(url) as (work, server), sync_playwright() as p:
-            browser = p.chromium.launch(chromium_sandbox=True, channel="chromium")
+            browser = p.chromium.launch(chromium_sandbox=True)
             context = browser.new_context(viewport={"width": 390, "height": 844})
             page = context.new_page()
             tape = {"models": [], "ollama": False, "ollama_version": None, "browser": True, "warnings": ["Start Ollama."],
@@ -260,7 +268,7 @@ checkContainment();
             self.assertEqual(result["status"], "succeeded", result)
             page.get_by_role("button", name="Save files").click()
             expect(page.get_by_role("alert")).to_contain_text("saved revision changed")
-            expect(page.get_by_label("Source editor")).to_contain_text("Unsaved studio")
+            expect(page.get_by_label("Source editor")).to_have_value(re.compile("Unsaved studio"))
             browser.close()
 
 

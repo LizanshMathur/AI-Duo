@@ -2,6 +2,7 @@
 import sqlite3
 import threading
 import time
+from collections import OrderedDict
 
 from .browser import validate
 from .core import MODE_LIMITS, Problem, Stop, encode, file_list, identifier, new_id, now, snapshot, strict_json
@@ -19,6 +20,7 @@ class Jobs:
         self.close_previews = close_previews
         self.validate = validation
         self.active = None
+        self.unpersisted = OrderedDict()
 
     def submit(self, project, base, kind, request):
         with self.store.lock:
@@ -44,6 +46,7 @@ class Jobs:
             if not row:
                 raise Problem("job_missing", "This run was not found.", 404)
             job = dict(row)
+        job.update(self.unpersisted.get(job_id, {}))
         for name in ("request", "validation", "error", "candidate"):
             if job[name] is not None:
                 job[name] = strict_json(job[name])
@@ -143,7 +146,12 @@ class Jobs:
             request = job["request"]
             with self.store.db() as db:
                 requirements = self.store.expect(db, project, base)["requirements"]
-                previous = snapshot(self.store.read_revision(project, base, db)["files"]) if base else None
+                try:
+                    previous = snapshot(self.store.read_revision(project, base, db)["files"]) if base else None
+                except Problem as error:
+                    if job["kind"] != "restore" or error.code not in {"snapshot_damaged", "unsafe_storage"}:
+                        raise
+                    previous = None
 
             def test(source):
                 nonlocal validation, candidate
@@ -200,6 +208,10 @@ class Jobs:
                     self.store.add_event(db, job, status, str(error))
                     self.store.prune(db)
             except (OSError, sqlite3.Error, Problem):
+                self.unpersisted[job] = {"status": status, "updated_at": now(), "error": encode(error.data()),
+                                         "validation": encode(report), "candidate": None}
+                if len(self.unpersisted) > 16:
+                    self.unpersisted.popitem(last=False)
                 self.store.log("job_state_write")
             if status == "failed":
                 self.store.log(error.code)
@@ -222,14 +234,15 @@ class Jobs:
         repaired = False
         started = time.monotonic()
 
-        def call(stage, model, source, feedback=None):
+        def call(stage, model, source, feedback=None, retry_contract=False):
             nonlocal call_count, repaired
             stop.check()
             if call_count >= {"Fast": 2, "Balanced": 4, "Deep": 7}[mode]:
                 raise Problem("call_budget", "This run reached its model call limit.", 422)
             messages, schema, options, selected = context(stage, request, requirements, source, feedback)
             call_count += 1
-            self.log(job, stage, f"{stage.capitalize()} with {model['name']}.",
+            label = stage + "_schema_retry" if retry_contract else stage
+            self.log(job, label, f"{stage.capitalize()} with {model['name']}.",
                      {"call": call_count, "context": options["num_ctx"], "output_limit": options["num_predict"],
                       "skill_excerpts": selected})
             timeout = min(request["timeout"], max(0.1, stop.deadline - time.monotonic()))
@@ -238,10 +251,13 @@ class Jobs:
                                                  request["keep_alive"] if builder == critic else 0)
                 result = parse(raw, schema)
             except Problem as error:
-                if error.code not in {"invalid_model_json", "model_context"} or schema is not SOURCE or repaired:
+                if error.code not in {"invalid_model_json", "model_context"} or repaired:
                     raise
                 repaired = True
-                return call("repair", builder, source, {"contract": str(error)})
+                if schema is SOURCE:
+                    return call("repair", builder, source, {"contract": str(error), "findings": feedback})
+                return call(stage, model, source, {"contract": "Your previous JSON did not match the schema. Keep it short.",
+                                                    "findings": feedback}, retry_contract=True)
             metrics["elapsed_seconds"] = round(time.monotonic() - started, 2)
             if schema is SOURCE:
                 self.log(job, stage + "_result", "Model returned the three source files.", metrics)

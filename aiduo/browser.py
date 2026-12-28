@@ -5,6 +5,7 @@ import queue
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -26,7 +27,7 @@ def browser_available():
             return False
         driver = Path(spec.origin).parent / "driver" / "package"
         browsers = strict_json((driver / "browsers.json").read_bytes())
-        revision = next(b["revision"] for b in browsers["browsers"] if b["name"] == "chromium")
+        revision = next(b["revision"] for b in browsers["browsers"] if b["name"] == "chromium-headless-shell")
         cache = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
         if cache == "0":
             root = driver / ".local-browsers"
@@ -38,7 +39,7 @@ def browser_available():
             root = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "ms-playwright"
         else:
             root = Path(os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache"))) / "ms-playwright"
-        return (root / f"chromium-{revision}" / "INSTALLATION_COMPLETE").is_file()
+        return (root / f"chromium_headless_shell-{revision}" / "INSTALLATION_COMPLETE").is_file()
     except (OSError, ValueError, KeyError, StopIteration):
         return False
 
@@ -52,6 +53,8 @@ class Worker:
                 "XDG_RUNTIME_DIR", "XDG_CACHE_HOME", "PLAYWRIGHT_BROWSERS_PATH",
                 "DYLD_FALLBACK_LIBRARY_PATH", "LD_LIBRARY_PATH"}
         env = {k: v for k, v in os.environ.items() if k.upper() in keep}
+        self.temp = tempfile.TemporaryDirectory(prefix="aiduo-chromium-")
+        env.update(TMPDIR=self.temp.name, TEMP=self.temp.name, TMP=self.temp.name)
         self.proc = subprocess.Popen([sys.executable, "-u", "-m", "aiduo.worker"], cwd=ROOT, env=env,
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **options)
         self.output = queue.Queue(maxsize=2)
@@ -74,13 +77,21 @@ class Worker:
             except queue.Full:
                 pass
 
-    def close(self):
+    def close(self, force=False):
         with self.close_lock:
             if self.closed:
                 return
             self.closed = True
+            if not force and self.proc.poll() is None:
+                try:
+                    self.proc.stdin.close()
+                    self.proc.wait(timeout=1.0)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
             try:
-                if os.name == "nt":
+                if self.proc.poll() is not None:
+                    pass
+                elif os.name == "nt":
                     path = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
                     subprocess.run([path, "/PID", str(self.proc.pid), "/T", "/F"], check=False, timeout=4,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -95,13 +106,17 @@ class Worker:
                 self.proc.kill()
             self.proc.stdin.close()
             self.proc.stdout.close()
+            self.temp.cleanup()
 
     def call(self, data, stop, timeout):
         cutoff = min(stop.deadline, time.monotonic() + timeout)
         if not self.lock.acquire(timeout=0.2):
             raise Problem("preview_busy", "Wait for the current preview action.", 429, True)
+        timer = threading.Timer(max(0, cutoff - time.monotonic()), self.close, kwargs={"force": True})
+        timer.daemon = True
         try:
-            stop.bind(self.close)
+            stop.bind(lambda: self.close(force=True))
+            timer.start()
             if self.closed:
                 raise Problem("preview_closed", "The preview closed. Open it again.", 409)
             self.proc.stdin.write(encode(data).encode("ascii") + b"\n")
@@ -114,6 +129,8 @@ class Worker:
                     continue
                 if line is None:
                     stop.check()
+                    if time.monotonic() >= cutoff:
+                        raise Problem("browser_timeout", "The page reached the Chromium time limit.", 503, True)
                     raise Problem("browser_unavailable", "The Chromium worker stopped. Check the browser installation.", 503, True)
                 message = strict_json(line)
                 if message.get("error"):
@@ -123,14 +140,18 @@ class Worker:
                         "browser_timeout": "The page stopped responding in Chromium.",
                         "browser_failure": "Chromium could not finish rendering or interacting with the page.",
                         "frame_size": "The rendered frame exceeds the screenshot limit.",
+                        "preview_blocked": " ".join(message.get("findings", [])),
                     }
                     raise Problem(code, diagnostic.get(code, "Chromium could not render this page."), 503, True)
                 return message
             raise Problem("browser_timeout", "The page reached the Chromium time limit.", 503, True)
         except (BrokenPipeError, OSError, ValueError):
             stop.check()
+            if time.monotonic() >= cutoff:
+                raise Problem("browser_timeout", "The page reached the Chromium time limit.", 503, True) from None
             raise Problem("browser_unavailable", "The Chromium worker could not respond.", 503, True) from None
         finally:
+            timer.cancel()
             stop.unbind()
             self.lock.release()
 

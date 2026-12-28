@@ -38,3 +38,11 @@ All timestamps UTC ISO 8601. Session tokens are memory-only and rotated; never p
 - GET /api/v1/projects/{id}/revisions/{rev}/export: attachment ZIP only from checksum-verified committed snapshot; exact names. Never include app metadata, user prompt or logs.
 
 Return JSON error envelope {"error":{"code":"...","message":"...","retryable":false}}; correct 400/401/403/404/409/413/429/500/503 distinctions. HTTP GET is read-only except metadata access logs; all mutations POST/PATCH/DELETE need strict CSRF and Origin. Validate content type, explicit request size, known fields, IDs and ownership. No CORS. Avoid stack traces to users. Handle expired pairing/session without losing local drafts (store unsent draft in memory, prompt re-pair).
+
+## Implemented interface details
+
+Installed skill Markdown, staged failure drafts and technical diagnostics are transactionally stored in the private workspace SQLite database. Skill excerpts are bounded inside job snapshots, with exact source checksums and versions retained. Successful revisions are stored as source files in immutable snapshot directories. Startup recovers orphaned source trees under the private `recovered/` directory.
+
+Project rename and deletion both require `expected_head`. `GET /projects/{id}/jobs` lists recent run states. Unsuccessful jobs can expose a bounded text-only draft at `GET /jobs/{id}/candidate`, which can be removed by a confirmed DELETE. Retry accepts the optional boolean `use_candidate`. The settings response contains bounded local model defaults, context and timeout settings, theme and last-project selection. Diagnostics is at `GET /diagnostics`, with a confirmed DELETE to clear events. `POST /skills/inspect` previews a Markdown manifest and checksum without installing it.
+
+Preview creation and input return JSON viewport and finding metadata. The separate frame endpoint returns a PNG with an `X-AIDuo-Viewport` header. Its idle expiry advances on successful preview actions. Preview interactions never change committed source. For v1 there is one Chromium preview allocation globally, revoked when generation, validation or another preview begins. All paths in this section are relative to `/api/v1`.
