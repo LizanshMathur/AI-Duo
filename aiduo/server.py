@@ -133,6 +133,12 @@ class Workspace:
         self.ollama = Ollama(ollama_url)
         self.store = Store(data)
         try:
+            self.defaults = DEFAULTS.copy()
+            for key in ("builder", "critic"):
+                value = os.environ.get(key.upper(), self.defaults[key])
+                if not allowed_name(value):
+                    raise Problem("model_name", f"{key.upper()} must name a local Ollama tag.")
+                self.defaults[key] = value
             self.skills = Skills(self.store)
             self.sessions = Sessions()
             self.previews = Previews()
@@ -149,7 +155,7 @@ class Workspace:
         self.store.close()
 
     def settings(self):
-        prefs = DEFAULTS.copy()
+        prefs = self.defaults.copy()
         with self.store.db() as db:
             for row in db.execute("SELECT * FROM preferences"):
                 if row["key"] in prefs:

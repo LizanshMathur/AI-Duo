@@ -28,7 +28,9 @@ INSTRUCTIONS = {
     "build": ("Produce the complete three-file website. Preserve the supplied site's features unless the user requests a change.", SOURCE),
     "critique": ("Return a short summary and up to four findings with severity, path, description and suggestion. "
                  "Use severity error, warning or info. Use an empty findings list when there are no specific issues.", CRITIQUE),
-    "revise": ("Apply the user request and useful review feedback. Preserve working features and return all three complete files.", SOURCE),
+    "revise": ("Apply only concrete fixes from the request, review and checks. Preserve classes, IDs, "
+               "event handlers and existing interaction behavior outside those fixes. Copy unchanged file text "
+               "exactly. If the tests passed and the critique found no concrete defect, copy all three files.", SOURCE),
     "improve": ("Improve actual failed checks or polish accessibility and layout. Preserve working features and return all three files.", SOURCE),
     "repair": ("Correct the previous contract or test failure, returning all three complete files.", SOURCE),
     "verify": ("Return a short summary and a remaining_limitations string list. Use only supplied checks. "

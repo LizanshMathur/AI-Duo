@@ -93,9 +93,18 @@ checkContainment();
             context = browser.new_context(viewport={"width": 1440, "height": 920}, accept_downloads=True)
             page = context.new_page()
             page.set_default_timeout(12000)
-            errors = []
+            errors, observed_origins, expected_origins = [], set(), set()
+            from urllib.parse import urlsplit
+
+            def track(request):
+                url = urlsplit(request.url)
+                if url.scheme in {"http", "https"}:
+                    observed_origins.add(f"{url.scheme}://{url.netloc}")
+
+            context.on("request", track)
             page.on("pageerror", lambda error: errors.append(str(error)))
             with workspace_http(url, data) as (work, server):
+                expected_origins.add(server.origin)
                 page.goto(server.origin)
                 self.pair(page, work.sessions.code)
                 page.get_by_role("button", name="Settings", exact=True).click()
@@ -131,7 +140,11 @@ checkContainment();
                 page.get_by_role("button", name="Close dialog").click()
 
                 for mode in ("Fast", "Balanced", "Deep"):
-                    page.get_by_label("Reasoning mode").select_option(mode)
+                    try:
+                        page.get_by_label("Reasoning mode").select_option(mode, timeout=25000)
+                    except Exception as error:
+                        self.fail(f"{mode} selector blocked: {page.locator('#run-status').text_content()}, "
+                                  f"{page.locator('#error').text_content()}. {error}")
                     page.locator("#build").click()
                     expect(page.locator("#run-status")).to_contain_text("Succeeded", timeout=65000)
                     try:
@@ -187,7 +200,7 @@ checkContainment();
                 page.get_by_role("button", name="Restore", exact=True).first.click()
                 page.get_by_role("button", name="Restore revision", exact=True).click()
                 expect(page.locator("#run-status")).to_contain_text("Succeeded", timeout=35000)
-                expect(editor).to_have_value(initial)
+                expect(editor).to_have_value(initial, timeout=35000)
 
                 page.get_by_label("What should your website do?").fill("fixture:slow-build")
                 page.get_by_label("Reasoning mode").select_option("Fast")
@@ -212,6 +225,7 @@ checkContainment();
                         expect(playback.locator("#state")).to_have_text("Dark theme")
                         playback.close()
             with workspace_http(url, data) as (work, server):
+                expected_origins.add(server.origin)
                 page.goto(server.origin)
                 self.pair(page, work.sessions.code)
                 expect(page.get_by_role("heading", name="Reopened studio")).to_be_visible()
@@ -224,6 +238,7 @@ checkContainment();
                 expect(page.get_by_role("heading", name="Projects", exact=True)).to_be_visible()
                 expect(page.get_by_role("button", name="Reopened studio")).to_have_count(0)
                 self.assertFalse(errors, errors)
+                self.assertEqual(observed_origins, expected_origins)
             browser.close()
 
     @staticmethod

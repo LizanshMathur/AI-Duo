@@ -21,7 +21,8 @@ CREATE TABLE projects(
 CREATE TABLE revisions(
     id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects ON DELETE CASCADE,
     parent_id TEXT REFERENCES revisions, created_at TEXT NOT NULL, origin TEXT NOT NULL,
-    manifest TEXT NOT NULL, summary TEXT NOT NULL, validation TEXT NOT NULL, job_id TEXT
+    manifest TEXT NOT NULL, summary TEXT NOT NULL, validation TEXT NOT NULL, job_id TEXT,
+    requirements TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE jobs(
     id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects ON DELETE CASCADE,
@@ -95,8 +96,11 @@ class Store:
         with self.db() as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version == 0:
-                db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA + "\nPRAGMA user_version=1; COMMIT;")
-            elif version != 1:
+                db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA + "\nPRAGMA user_version=2; COMMIT;")
+            elif version == 1:
+                db.executescript("BEGIN IMMEDIATE; ALTER TABLE revisions ADD COLUMN requirements "
+                                 "TEXT NOT NULL DEFAULT ''; PRAGMA user_version=2; COMMIT;")
+            elif version != 2:
                 raise Problem("schema_version", "Open this data with its matching version of AI Duo.")
             db.execute("PRAGMA journal_mode=WAL")
             if db.execute("PRAGMA quick_check").fetchone()[0] != "ok":
@@ -151,7 +155,8 @@ class Store:
             active = db.execute("SELECT id FROM jobs WHERE status IN ('queued','running','cancelling')").fetchall()
             for job in active:
                 error = Problem("interrupted", "AI Duo stopped during this run. Retry from the last saved revision.")
-                db.execute("UPDATE jobs SET status='interrupted',error=?,updated_at=? WHERE id=?",
+                db.execute("UPDATE jobs SET status='interrupted',error=?,updated_at=?,"
+                           "request=json_remove(request,'$.candidate') WHERE id=?",
                            (encode(error.data()), now(), job["id"]))
                 self.add_event(db, job["id"], "interrupted", str(error))
             self.prune(db)
@@ -274,7 +279,7 @@ class Store:
             files = {}
             for name in FILES:
                 fd = os.open(self.safe(path / name), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-                             | getattr(os, "O_NONBLOCK", 0))
+                             | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
                 with os.fdopen(fd, "rb") as file:
                     if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
                         raise ValueError
@@ -323,12 +328,13 @@ class Store:
                     sync_dir(final.parent)
                     sync_dir(staging.parent)
                     timestamp = now()
-                    db.execute("INSERT INTO revisions VALUES (?,?,?,?,?,?,?,?,?)",
+                    db.execute("INSERT INTO revisions VALUES (?,?,?,?,?,?,?,?,?,?)",
                                (revision, project, parent, timestamp, job["kind"], encode(manifest), summary,
-                                encode(validation), job["id"]))
+                                encode(validation), job["id"], requirements))
                     db.execute("UPDATE projects SET head_revision_id=?,requirements=?,updated_at=? WHERE id=?",
                                (revision, requirements, timestamp, project))
-                    db.execute("UPDATE jobs SET status='succeeded',revision_id=?,validation=?,updated_at=? WHERE id=?",
+                    db.execute("UPDATE jobs SET status='succeeded',revision_id=?,validation=?,updated_at=?,"
+                               "request=json_remove(request,'$.candidate') WHERE id=?",
                                (revision, encode(validation), timestamp, job["id"]))
                     self.add_event(db, job["id"], "succeeded", "Validated revision saved.")
             finally:

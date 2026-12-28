@@ -18,7 +18,7 @@ const modal = byId('modal');
 const modalContent = byId('modal-content');
 const state = {
   setup: {}, prefs: {}, projects: [], project: null, saved: blank(), draft: blank(), draftBase: null,
-  selected: [], job: null, seq: 0, poll: null, preview: null, image: null, acting: false,
+  selected: [], job: null, seq: 0, poll: null, preview: null, image: null, acting: false, launching: false,
   authenticated: false, connecting: false, navigation: 0, headDamaged: false
 };
 
@@ -98,7 +98,7 @@ function modelReadiness() {
   controls();
 }
 function controls() {
-  const locked = !!busy();
+  const locked = !!busy() || state.launching;
   const committed = Boolean(state.project?.head_revision_id);
   const ready = state.setup.ollama && state.setup.browser && byId('builder').value;
   byId('build').disabled = locked || state.headDamaged || !ready || !byId('prompt').value.trim();
@@ -110,7 +110,7 @@ function controls() {
   byId('discard-edit').disabled = locked || !dirty();
   byId('viewport').disabled = locked || state.acting;
   byId('stop').disabled = state.job?.status === 'cancelling';
-  show('stop', locked);
+  show('stop', !!busy());
   show('retry', !!state.job && ['failed', 'cancelled', 'interrupted'].includes(state.job.status));
   show('candidate-actions', !!state.job?.candidate_available);
   if (committed) byId('export').href = '/api/v1' + revisionPath() + '/export';
@@ -289,6 +289,28 @@ function progress(job, events) {
   const text = label + ' · ' + elapsed + ' s';
   if (byId('run-status').textContent !== text) byId('run-status').textContent = text;
 }
+async function startRun(path, payload, clearDraft = false, reopen = false) {
+  if (state.launching || busy()) return;
+  const previous = byId('run-status').textContent;
+  const project = state.project.id;
+  state.launching = true;
+  byId('run-status').textContent = 'Submitting run…';
+  controls();
+  try {
+    const run = await request(path, 'POST', payload);
+    if (state.project?.id !== project) return;
+    state.preview = null;
+    resetFrame();
+    state.launching = false;
+    await follow(run.job_id, clearDraft, reopen);
+  } catch (error) {
+    if (state.project?.id === project) byId('run-status').textContent = previous;
+    throw error;
+  } finally {
+    state.launching = false;
+    controls();
+  }
+}
 async function follow(id, clearDraft = false, reopen = false, historical = false) {
   clearTimeout(state.poll);
   state.seq = 0;
@@ -303,12 +325,14 @@ async function follow(id, clearDraft = false, reopen = false, historical = false
       if (state.job?.id !== id || state.project?.id !== job.project_id) return;
       state.job = job;
       if (events.length) state.seq = events.at(-1).seq;
+      if (job.status === 'succeeded' && !historical && state.project.head_revision_id !== job.revision_id) {
+        await refreshHead(clearDraft);
+      }
       progress(job, events);
       controls();
       if (finalStates.has(job.status)) {
         validateView(job.validation);
         if (job.status === 'succeeded') {
-          if (!historical && state.project.head_revision_id !== job.revision_id) await refreshHead(clearDraft);
           if (!historical) say('Revision saved and checked.');
           if (reopen) { tab('preview-pane'); await openPreview(); }
         } else if (job.error) {
@@ -320,7 +344,7 @@ async function follow(id, clearDraft = false, reopen = false, historical = false
       }
     } catch (error) {
       fail(error);
-      if (state.authenticated && state.job?.id === id && [0, 429, 503].includes(error.status)) state.poll = setTimeout(poll, 1700);
+      if (state.authenticated && state.job?.id === id && [0, 429, 500, 503].includes(error.status)) state.poll = setTimeout(poll, 1700);
     }
   };
   await poll();
@@ -517,9 +541,7 @@ async function history() {
     actions.append(inspect, download);
     if (revision.id !== state.project.head_revision_id && !busy()) actions.append(button('Restore', () =>
       verifyAction('Restore revision', 'Validate and restore this snapshot as a new revision. Session drafts remain editable.', 'Restore revision', async () => {
-        const run = await request(projectPath() + '/restore', 'POST', {revision_id: revision.id, expected_head: state.project.head_revision_id});
-        await closePreview();
-        await follow(run.job_id);
+        await startRun(projectPath() + '/restore', {revision_id: revision.id, expected_head: state.project.head_revision_id});
       })));
     card.append(actions);
     list.push(card);
@@ -667,22 +689,18 @@ on('history', 'click', history);
 on('build-form', 'submit', async event => {
   event.preventDefault();
   persistDraft();
-  const run = await request(projectPath() + '/jobs', 'POST', {
+  await startRun(projectPath() + '/jobs', {
     base_revision: state.project.head_revision_id, prompt: byId('prompt').value, mode: byId('mode').value,
     builder: byId('builder').value, critic: byId('critic').value,
     skills: state.selected.map(({id, version}) => ({id, version}))
-  });
-  await closePreview();
-  await follow(run.job_id, false, true);
+  }, false, true);
 });
 on('stop', 'click', async () => {
   await request('/jobs/' + state.job.id + '/cancel', 'POST');
   byId('stop').disabled = true;
 });
 async function retry(useCandidate) {
-  const run = await request('/jobs/' + state.job.id + '/retry', 'POST', {use_candidate: useCandidate});
-  await closePreview();
-  await follow(run.job_id, false, true);
+  await startRun('/jobs/' + state.job.id + '/retry', {use_candidate: useCandidate}, false, true);
 }
 on('retry', 'click', () => retry(false));
 on('retry-candidate', 'click', () => retry(true));
@@ -696,11 +714,9 @@ for (const item of byId('tabs').querySelectorAll('button')) item.addEventListene
 on('file', 'change', editor);
 on('editor', 'input', () => { state.draft[byId('file').value] = byId('editor').value; persistDraft(); controls(); });
 on('save', 'click', async () => {
-  const run = await request(projectPath() + '/manual-save', 'POST', {
+  await startRun(projectPath() + '/manual-save', {
     base_revision: state.draftBase, files: files.map(path => ({path, content: state.draft[path]}))
-  });
-  await closePreview();
-  await follow(run.job_id, true);
+  }, true);
 });
 on('diff', 'click', () => {
   const blocks = [];
@@ -736,8 +752,8 @@ on('preview-frame', 'pointerup', event => {
   if (!state.preview) return;
   const rect = byId('preview-frame').getBoundingClientRect();
   const [width, height] = state.preview.viewport === 'mobile' ? [390, 844] : [1280, 800];
-  const x = Math.min(width - 1, Math.max(0, Math.floor((event.clientX - rect.left) / rect.width * width)));
-  const y = Math.min(height - 1, Math.max(0, Math.floor((event.clientY - rect.top) / rect.height * height)));
+  const x = Math.min(width - 1, Math.max(0, Math.floor((event.clientX - rect.left - byId('preview-frame').clientLeft) / byId('preview-frame').clientWidth * width)));
+  const y = Math.min(height - 1, Math.max(0, Math.floor((event.clientY - rect.top - byId('preview-frame').clientTop) / byId('preview-frame').clientHeight * height)));
   return previewInput({action: event.pointerType === 'touch' ? 'tap' : 'click', x, y}, true);
 });
 byId('preview-frame').addEventListener('wheel', action(event => {

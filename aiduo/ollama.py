@@ -3,6 +3,7 @@ import http.client
 import re
 import socket
 import threading
+import time
 from contextlib import contextmanager
 
 from .core import Problem, Stop, encode, local_address, strict_json
@@ -22,6 +23,7 @@ def allowed_name(name):
 class Ollama:
     def __init__(self, url):
         self.host, self.port = local_address(url)
+        self.retained = None
 
     @contextmanager
     def connect(self, method, path, payload, stop, timeout):
@@ -128,6 +130,13 @@ class Ollama:
         return {"name": name, "digest": match["digest"], "size": match["size"], "thinking": "thinking" in capabilities}
 
     def chat(self, model, messages, schema, options, stop, timeout, keep_alive=0):
+        if self.retained:
+            prior, until = self.retained
+            if time.monotonic() < until and prior != model["name"]:
+                self.local_model(prior, self.models(stop), stop)
+                self.request("/api/generate", {"model": prior, "keep_alive": 0, "stream": False}, stop)
+                self.retained = None
+        self.retained = (model["name"], time.monotonic() + timeout + keep_alive) if keep_alive else None
         payload = {"model": model["name"], "messages": messages, "stream": True,
                    "format": schema, "keep_alive": keep_alive, "options": options}
         if model["thinking"]:
@@ -166,6 +175,8 @@ class Ollama:
                 if not line and not parts:
                     raise Problem("ollama_unavailable", "Ollama closed the connection before responding.", 503, True) from None
                 raise Problem("model_protocol", "Ollama returned an invalid or incomplete stream.", 503, True) from None
+        if keep_alive:
+            self.retained = (model["name"], time.monotonic() + keep_alive)
         if truncated:
             raise Problem("model_context", "The model exhausted its output budget. Simplify the task or choose a larger local context.", 503, True)
         return "".join(parts), metrics

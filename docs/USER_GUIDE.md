@@ -82,8 +82,12 @@ With Tailscale installed and authorized separately, find the exact HTTPS host fo
 
 ```sh
 python app.py --private-origin https://machine.your-tailnet.ts.net
-tailscale serve --bg http://127.0.0.1:8000
+tailscale serve --bg --https=443 http://127.0.0.1:8000
 tailscale serve status
 ```
 
-Use the exact HTTPS address shown by Serve on the phone. Enter a fresh one-use code given by the local terminal. Session cookies are scoped to that HTTPS host. Unpair from Settings or restart AI Duo to revoke sessions. Stop the Serve mapping after use, following the current Serve CLI reference (on the default HTTPS port, `tailscale serve --https=443 off`). Keep the raw Ollama port local. Use Serve for private access only.
+Use the exact HTTPS address shown by Serve on the phone. Enter a fresh one-use code given by the local terminal. Session cookies are scoped to that HTTPS host. Unpair from Settings or restart AI Duo to revoke sessions. Stop the Serve mapping after use, following the current Serve CLI reference (on the default HTTPS port, `tailscale serve --bg --https=443 off`). Keep the raw Ollama port local. Use Serve for private access only.
+
+## Workspace screenshots
+
+These are captures of the running workspace with a deterministic test website. The desktop version shows the project controls and contained preview side by side. At 390 px the same controls stack above the preview. [Desktop workspace](images/workspace-desktop.png) · [Narrow workspace](images/workspace-mobile.png)

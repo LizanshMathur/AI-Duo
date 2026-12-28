@@ -11,7 +11,7 @@ Status **IN PROGRESS**
 - Hardware Apple A18 Pro, 8 GiB RAM.
 - Ollama ran with cloud disabled under macOS per-process IPv4/IPv6 egress denial. The browser used AI Duo's separate network-deny controls. Host-wide disconnect was not verified.
 - Ollama 0.40.16. qwen3:4b digest 359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7
-- Peak sampled RSS 3430 MiB. Elapsed 675.8 seconds.
+- Peak sampled RSS 3430 MiB. Elapsed 912.9 seconds.
 
 | Case | Mode | Outcome | Calls | Seconds | Measured evidence |
 |---|---|---|---:|---:|---|
@@ -19,3 +19,4 @@ Status **IN PROGRESS**
 | B01 | Balanced | FAIL | 2 | 117.3 | invalid_model_json; Remove network, dynamic code, or unsupported resource APIs.; output tokens 868 |
 | B01 | Deep | FAIL | 6 | 294.4 | test_failed; Load CSS through styles.css only.; output tokens 193/620/169/669/702/673 |
 | B02 | Fast | PASS | 1 | 81.1 | Pass Dance filter changes the visible schedule; Pass All restores the schedule; Pass No detected runtime errors during interactions; Chromium 145.0.7632.6; revision digest e9cc67ca33c532a3; output tokens 1042 |
+| B02 | Balanced | FAIL | 3 | 237.1 | Fail Dance filter changes the visible schedule; Pass All restores the schedule; Pass No detected runtime errors during interactions; Chromium 145.0.7632.6; revision digest b6e633421037b0fb; output tokens 1042/336/1179 |

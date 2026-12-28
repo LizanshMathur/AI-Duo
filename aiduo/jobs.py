@@ -171,6 +171,7 @@ class Jobs:
             elif job["kind"] == "restore":
                 version = self.store.read_revision(project, request["revision_id"])
                 files, summary = snapshot(version["files"]), "Restored revision " + version["id"][:8]
+                requirements = version["requirements"]
                 test(files)
             else:
                 files, summary = snapshot(request["files"]), "Saved manual edits"
@@ -202,7 +203,8 @@ class Jobs:
                 report["status"] = status
             try:
                 with self.store.db(True) as db:
-                    db.execute("UPDATE jobs SET status=?,error=?,validation=?,candidate=?,updated_at=? WHERE id=?",
+                    db.execute("UPDATE jobs SET status=?,error=?,validation=?,candidate=?,updated_at=?,"
+                               "request=json_remove(request,'$.candidate') WHERE id=?",
                                (status, encode(error.data()), encode(report),
                                 encode(file_list(candidate)) if candidate and error.code in CANDIDATE_FAILURES else None, now(), job))
                     self.store.add_event(db, job, status, str(error))

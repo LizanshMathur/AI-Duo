@@ -185,6 +185,17 @@ class Integration(unittest.TestCase):
             self.assertEqual(self.client.wait(job)["status"], "cancelled")
         self.assertEqual(self.client.take("/projects/" + project)["head_revision_id"], base)
 
+    def test_retained_model_unloads_before_switch(self):
+        adapter = Ollama(self.url)
+        available = adapter.models()
+        builder = adapter.local_model(NAME, available)
+        critic = adapter.local_model(SECOND, available)
+        messages = [{"content": "\nStage build. Fixture"}, {"content": '{"task":"A website"}'}]
+        adapter.chat(builder, messages, {}, {}, Stop(5), 4, keep_alive=15)
+        adapter.chat(critic, messages, {}, {}, Stop(5), 4)
+        self.assertEqual(self.model.unloads[-1], NAME)
+        self.assertIsNone(adapter.retained)
+
     def test_adapter_blocks_unverified_models_and_timeout(self):
         ollama = Ollama(self.url)
         discovered = ollama.models()

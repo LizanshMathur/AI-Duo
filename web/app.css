@@ -89,7 +89,7 @@ main { max-width: 1440px; width: 100%; padding: clamp(1rem, 3vw, 2.4rem); margin
 .frame-area { display: grid; justify-items: center; align-items: center; min-height: clamp(210px, 37vw, 480px); background: var(--soft); border-radius: .65rem; overflow: hidden; padding: .45rem; }
 .frame-area p { text-align: center; color: var(--muted); padding: .7rem; }
 #preview-frame { display: block; max-width: 100%; height: auto; min-width: 0; cursor: crosshair; border: 1px solid var(--line); }
-#preview-frame:focus-visible { outline-offset: -4px; }
+#preview-frame:focus { outline: 3px solid var(--ring); outline-offset: -4px; }
 #preview-text { width: min(13rem, 42vw); }
 #editor { display: block; border-radius: .55rem; font-size: .92rem; tab-size: 2; min-height: 19rem; white-space: pre; }
 .panel-foot { border-top: 1px solid var(--line); padding: .65rem .95rem; color: var(--muted); font-size: .88rem; min-height: 2.7rem; }

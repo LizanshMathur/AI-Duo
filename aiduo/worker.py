@@ -162,6 +162,7 @@ class Page:
         elif op == "refresh":
             self.findings.clear()
             self.page.reload(wait_until="load", timeout=5000)
+            self.page.evaluate("() => window.scrollTo({top: 0, left: 0, behavior: 'instant'})")
         elif op != "frame":
             raise ValueError
         return {"png": base64.b64encode(self.png()).decode("ascii"), "viewport": self.viewport,

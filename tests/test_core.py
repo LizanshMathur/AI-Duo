@@ -10,7 +10,7 @@ from aiduo.core import Problem, Stop, encode, file_list, local_address, new_id, 
 from aiduo.policy import static_checks
 from aiduo.reasoning import SOURCE, context, parse
 from aiduo.skills import Skills, manifest
-from aiduo.store import Store
+from aiduo.store import SCHEMA, Store
 from tests.fixture import SITE
 
 
@@ -79,6 +79,24 @@ class StoreTests(unittest.TestCase):
                        "VALUES (?,?,?,?,'running',?,?,'{}')",
                        (job["id"], self.project, base, "manual", now(), now()))
         return job
+
+    def test_schema_migration_keeps_existing_projects(self):
+        self.store.close()
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "aiduo.sqlite3"
+            with sqlite3.connect(database) as db:
+                v1 = SCHEMA.replace("job_id TEXT,\n    requirements TEXT NOT NULL DEFAULT ''", "job_id TEXT")
+                db.executescript(v1 + "\nPRAGMA user_version=1;")
+                db.execute("INSERT INTO projects(id,title,created_at,updated_at) VALUES (?,?,?,?)",
+                           (self.project, "Older project", now(), now()))
+            migrated = Store(directory)
+            try:
+                with migrated.db() as db:
+                    self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
+                    self.assertEqual(migrated.project(db, self.project)["title"], "Older project")
+            finally:
+                migrated.close()
+        self.store = Store(self.root)
 
     def test_commit_export_conflict_and_tamper(self):
         revision = self.store.commit(self.job(), SITE, "saved", self.report, "", Stop(10))
