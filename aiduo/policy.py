@@ -11,6 +11,7 @@ URI_ATTRS = {"href", "src", "srcset", "action", "formaction", "data", "backgroun
              "poster", "ping", "cite", "longdesc", "manifest", "xlink:href", "srcdoc",
              "attributionsrc", "itemid", "itemtype", "itemprop"}
 ANCHOR = re.compile(r"#[A-Za-z0-9_.:-]*")
+ATTRIBUTE = re.compile(r"[a-z_][a-z0-9_.:-]*")
 NETWORK = re.compile(r"(?:\b(?:https?|wss?|file|ftp|blob|data|javascript)\s*:|['\"(=]\s*//)", re.I)
 CSS_NETWORK = re.compile(r"\burl\s*\(|@\s*import|image-set\s*\(|\\", re.I)
 JS_NETWORK = re.compile(r"\b(?:fetch|XMLHttpRequest|WebSocket|WebTransport|EventSource|sendBeacon|Worker|"
@@ -41,6 +42,9 @@ class SiteHTML(HTMLParser):
         attrs = dict(pairs)
         if len(attrs) != len(pairs):
             self.fail("Remove duplicate HTML attributes.")
+        if any(not ATTRIBUTE.fullmatch(name) for name in attrs):
+            line, _ = self.getpos()
+            self.fail(f"Correct malformed HTML attributes on line {line}. Use quoted values after an equals sign.")
         if tag in BLOCK_TAGS:
             self.fail(f"The <{tag}> element is outside the local static file contract.")
         if tag == "html":

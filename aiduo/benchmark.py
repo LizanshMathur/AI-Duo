@@ -14,7 +14,10 @@ def verify(chromium, files, case):
         page.locator(selector).click(timeout=1800)
 
     def text(selector):
-        return page.locator(selector).inner_text(timeout=1800).strip()
+        node = page.locator(selector)
+        return node.evaluate(
+            "element => ('value' in element ? element.value : element.innerText).trim()", timeout=1800
+        )
 
     try:
         if case in {"B01", "B05"}:
@@ -37,7 +40,9 @@ def verify(chromium, files, case):
             click("#all")
             result("All restores the schedule", visible.count() == before)
         elif case == "B03":
-            for left, operation, right, expected in [(2, "add", 3, "5"), (9, "divide", 3, "3")]:
+            operations = [(2, "add", 3, "5"), (9, "divide", 3, "3"), (8, "subtract", 3, "5"),
+                          (4, "multiply", 2, "8")]
+            for left, operation, right, expected in operations:
                 click("#clear")
                 for selector in (f"#digit-{left}", "#" + operation, f"#digit-{right}", "#equals"):
                     click(selector)

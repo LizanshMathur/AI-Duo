@@ -30,6 +30,7 @@ class Contracts(unittest.TestCase):
     def test_scope_checks(self):
         self.assertEqual(static_checks(SITE)[0]["status"], "passed")
         for snippet in ('<meta http-equiv="refresh" content="0">', '<img src="photo.png">',
+                        '<div class">event" data-category="music">Music</div>',
                         '<iframe src="app.js"></iframe>', '<a href="https://example.invalid/">bad</a>',
                         '<button onclick="alert(1)">button</button>', '<script>invalid</script>'):
             with self.subTest(snippet=snippet):

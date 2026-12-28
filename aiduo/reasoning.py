@@ -95,7 +95,7 @@ def parse(raw, schema):
 
 def context(stage, request, requirements, files, feedback):
     instruction, schema = INSTRUCTIONS[stage]
-    system = SYSTEM + "\nStage " + stage + ". " + instruction
+    system = SYSTEM + "\nStage " + stage + ". " + instruction + "\nOutput schema " + encode(schema)
     data = {"task": request["prompt"], "previous_requirements": requirements}
     if files is not None:
         data["project_files"] = file_list(files)

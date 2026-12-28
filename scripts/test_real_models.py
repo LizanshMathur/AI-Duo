@@ -177,7 +177,7 @@ def run_benchmark(args):
                     for mode in case_modes:
                         tick = time.monotonic()
                         if case == "B05" and not baseline:
-                            rows.append((case, mode, "BLOCKED", 0, 0, "B01 Balanced did not provide a functional portfolio baseline."))
+                            rows.append((case, mode, "BLOCKED", 0, 0, "No selected B01 run produced a functional portfolio baseline."))
                             write("IN PROGRESS")
                             print(rows[-1], flush=True)
                             continue
@@ -204,7 +204,7 @@ def run_benchmark(args):
                             detail = [("Pass " if item["passed"] else "Fail ") + item["check"] for item in verification]
                             detail.append("Chromium " + revision["validation"]["chromium"])
                             detail.append("revision digest " + revision["manifest"]["index.html"][:16])
-                            if case == "B01" and mode == "Balanced" and passed:
+                            if case == "B01" and passed and (baseline is None or mode == "Balanced"):
                                 baseline = project, job["revision_id"]
                         counts = [item["metrics"].get("eval_count") for item in events if "eval_count" in item["metrics"]]
                         detail.append("output tokens " + "/".join(map(str, counts)) if counts else "no completed token count")

@@ -248,11 +248,14 @@ class Jobs:
                      {"call": call_count, "context": options["num_ctx"], "output_limit": options["num_predict"],
                       "skill_excerpts": selected})
             timeout = min(request["timeout"], max(0.1, stop.deadline - time.monotonic()))
+            metrics = {}
             try:
                 raw, metrics = self.ollama.chat(model, messages, schema, options, stop, timeout,
                                                  request["keep_alive"] if builder == critic else 0)
                 result = parse(raw, schema)
             except Problem as error:
+                if metrics:
+                    self.log(job, stage + "_invalid", str(error), metrics)
                 if error.code not in {"invalid_model_json", "model_context"} or repaired:
                     raise
                 repaired = True

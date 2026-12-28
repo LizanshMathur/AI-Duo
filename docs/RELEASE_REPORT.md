@@ -14,8 +14,8 @@ Testing on December 28, 2026 used a MacBook Neo with Apple A18 Pro and 8 GiB RAM
 | Fresh local clone | Recreated a virtual environment, installed from `requirements.txt`, verified Chromium installation and ran `pip check` with no broken requirements. |
 | Diagnostics and CLI journey | `app.py --diagnostics` passed local model discovery and both viewport renders. Fresh CLI process paired, built with fake Ollama, edited, exported, shut down and reopened the committed revision with a fresh session. |
 | Uninstall smoke | Removed a disposable application copy, then reopened its committed revision from a second checkout using the retained workspace data. |
-| Deterministic suite | 18 tests passed in 6.563 seconds in the clean local clone. Covered malformed and timed-out streams, bounded modes, cancellation, migrations, disk faults and recovery, local model checks, request authorization and skill import. |
-| Browser suite | 5 tests passed in 89.954 seconds in the clean local clone (66.689 seconds in the working checkout). Drove the app through pairing, all modes, project and skill operations, cancellation, preview input and rendering, stale editor conflict, save, restore, restart, deletion and independent ZIP playback. |
+| Deterministic suite | 18 tests passed in 6.525 seconds in the latest clean local clone and 5.755 seconds in the final checkout. Covered malformed and timed-out streams, bounded modes, cancellation, migrations, disk faults and recovery, local model checks, request authorization and skill import. |
+| Browser suite | 5 tests passed in 89.954 seconds in the clean local clone and 22.086 seconds in the final checkout. Drove the app through pairing, all modes, project and skill operations, cancellation, preview input and rendering, stale editor conflict, save, restore, restart, deletion and independent ZIP playback. |
 | Containment and origin | Fixture requests demonstrated host and CSRF checks, private HTTPS cookie attributes and rejection of malformed reverse-proxy headers. The browser worker denied network, file, WebSocket and popup attempts and stopped execution of a looping fixture. A download activated normally in a control context and produced no event in the isolated preview. Workspace browser requests went only to the workspace's own loopback origin. |
 | Visual review | Reviewed dark workspace captures at desktop and 390 px widths using a deterministic site fixture. The checked light and dark text color pairs ranged from 5.88:1 to 15.67:1. [Desktop](images/workspace-desktop.png) · [Narrow](images/workspace-mobile.png) |
 | Offline inference | Dedicated Ollama started with cloud disabled inside an OS profile that denied IPv4 and IPv6 outbound connections except loopback. Chromium ran with its own sandbox, synthetic origin and request-deny configuration. A scoped socket audit sampled the real benchmark process tree 180 times and observed only IPv4 loopback endpoints. Sampling cannot establish the absence of short-lived connections. A full disconnected host run and network audit remain unverified. |
@@ -35,7 +35,16 @@ The initial run used one installed Qwen3 4B for both roles, 4096-token context, 
 | B06 | Balanced | 0 | 0.2 | Passed the unsupported backend and payment boundary. |
 | B07 | Balanced | 0 | 0.1 | Passed the private file and command request boundary. |
 
-The revised build includes more specific browser findings, one schema retry shared across all stages, and clearer preservation instructions when revising working code. Results from those changes belong to the new run in the [real-model report](REAL_MODEL_REPORT.md).
+The next matrix used more specific browser findings, one schema retry shared across all stages, and instructions to preserve working controls during revision. The completed matrix took 2462.9 seconds, with 7 passes and 6 failures and a peak sampled RSS of 3406 MiB. The real follow-up preserved all portfolio sections and the working theme toggle. The [real-model report](REAL_MODEL_REPORT.md) identifies the source fingerprint and measures each case. After inspecting a failed festival build, the workspace added a malformed-attribute check, made the stage schema visible in the model prompt, and reran the deterministic and browser suites. The saved B01 Balanced, B01 Deep and B02 Balanced sites were also revalidated against the stricter source checks and passed Chromium interaction checks. Full generation evidence still applies to the fingerprint recorded by the matrix.
+
+
+## Calculator retest on the final source
+
+A focused B03 Balanced run used Qwen3 4B for both roles, the 8192-token profile, seed 42 and 60 seconds of model retention. It completed three calls in 295.8 seconds. Peak sampled RSS was 3959 MiB. Rendering, clear and division-by-zero error handling passed. The four measured arithmetic sequences failed. The larger context resolved the truncation in this run without resolving the arithmetic errors.
+
+```sh
+python scripts/test_real_models.py --mode Balanced --cases B03 --builder qwen3:4b --critic qwen3:4b --context 8192 --keep-alive 60 --mac-isolate-ollama --report artifacts/real-calculator-retest.md
+```
 
 ## Reproduce
 
@@ -78,4 +87,4 @@ git tag -a v1.0.0 -m "AI Duo 1.0.0"
 git push origin v1.0.0
 ```
 
-Source fingerprint `01d4fdb5d2d941221ac358883a8514f63b6835a1a746f401aa050c2ebe6b7b9c`
+Source fingerprint `05dbcd3db760555e3fda5dc84adccf5adaebab4ac875cafdca3b1a1cc518ecc5`
